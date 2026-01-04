@@ -1,29 +1,44 @@
-import asyncio
 import hashlib
 import logging
 import os
-from pathlib import Path
 import tempfile
-from typing import Any, Literal, Annotated
+from typing import Annotated, Literal
 
 import httpx
 from llama_cloud import ExtractRun
 from llama_cloud.client import AsyncLlamaCloud
-from llama_cloud_services.extract import SourceText, LlamaExtract
 from llama_cloud_services.beta.agent_data import (
-    ExtractedData,
-    InvalidExtractionData,
     AsyncAgentDataClient,
+    ExtractedData,
 )
+from llama_cloud_services.beta.classifier.client import LlamaClassify
+from llama_cloud_services.extract import LlamaExtract, SourceText
 from pydantic import BaseModel
-from workflows.resource import Resource
 from workflows import Context, Workflow, step
 from workflows.events import Event, StartEvent, StopEvent
+from workflows.resource import Resource
 
-from .config import EXTRACT_CONFIG, ExtractionSchema
-from .clients import get_llama_cloud_client, get_data_client, get_llama_extract
+from .clients import (
+    get_data_client,
+    get_llama_classify,
+    get_llama_cloud_client,
+    get_llama_extract,
+)
+from .config import (
+    CLASSIFICATION_RULES,
+    EXTRACT_CONFIG,
+    SCHEMA_MAP,
+    BrokerageStatementSchema,
+    CheckingStatementSchema,
+    CreditCardStatementSchema,
+    FinancialStatementSchema,
+    StatementType,
+)
 
 logger = logging.getLogger(__name__)
+
+
+# --- Events ---
 
 
 class FileEvent(StartEvent):
@@ -38,33 +53,45 @@ class FileDownloadedEvent(Event):
     pass
 
 
+class ClassifiedEvent(Event):
+    statement_type: StatementType
+    confidence: float
+
+
+class ExtractedEvent(Event):
+    data: ExtractedData[FinancialStatementSchema]
+
+
 class Status(Event):
     level: Literal["info", "warning", "error"]
     message: str
 
 
-class ExtractedEvent(Event):
-    data: ExtractedData
-
-
-class ExtractedInvalidEvent(Event):
-    data: ExtractedData[dict[str, Any]]
+# --- State ---
 
 
 class ExtractionState(BaseModel):
     file_id: str | None = None
     file_path: str | None = None
     filename: str | None = None
+    file_hash: str | None = None
+    statement_type: StatementType | None = None
+
+
+# --- Workflow ---
 
 
 class ProcessFileWorkflow(Workflow):
     """
-    Given a file path, this workflow will process a single file through the custom extraction logic.
+    Processes financial statements by classifying the document type
+    and extracting data using the appropriate schema.
     """
 
     @step()
-    async def run_file(self, event: FileEvent, ctx: Context) -> DownloadFileEvent:
-        logger.info(f"Running file {event.file_id}")
+    async def run_file(
+        self, event: FileEvent, ctx: Context[ExtractionState]
+    ) -> DownloadFileEvent:
+        logger.info(f"Starting processing for file {event.file_id}")
         async with ctx.store.edit_state() as state:
             state.file_id = event.file_id
         return DownloadFileEvent()
@@ -78,155 +105,204 @@ class ProcessFileWorkflow(Workflow):
             AsyncLlamaCloud, Resource(get_llama_cloud_client)
         ],
     ) -> FileDownloadedEvent:
-        """Download the file reference from the cloud storage"""
+        """Download the file from cloud storage."""
         state = await ctx.store.get_state()
         if state.file_id is None:
             raise ValueError("File ID is not set")
-        try:
-            file_metadata = await llama_cloud_client.files.get_file(id=state.file_id)
-            file_url = await llama_cloud_client.files.read_file_content(state.file_id)
 
-            temp_dir = tempfile.gettempdir()
-            filename = file_metadata.name
-            file_path = os.path.join(temp_dir, filename)
-            client = httpx.AsyncClient()
-            # Report progress to the UI
-            logger.info(f"Downloading file {file_url.url} to {file_path}")
+        file_metadata = await llama_cloud_client.files.get_file(id=state.file_id)
+        file_url = await llama_cloud_client.files.read_file_content(state.file_id)
 
+        temp_dir = tempfile.gettempdir()
+        filename = file_metadata.name
+        file_path = os.path.join(temp_dir, filename)
+
+        logger.info(f"Downloading file to {file_path}")
+        ctx.write_event_to_stream(
+            Status(level="info", message=f"Downloading {filename}")
+        )
+
+        async with httpx.AsyncClient() as client:
             async with client.stream("GET", file_url.url) as response:
                 with open(file_path, "wb") as f:
                     async for chunk in response.aiter_bytes():
                         f.write(chunk)
-            logger.info(f"Downloaded file {file_url.url} to {file_path}")
-            async with ctx.store.edit_state() as state:
-                state.file_path = file_path
-                state.filename = filename
-            return FileDownloadedEvent()
 
-        except Exception as e:
-            logger.error(f"Error downloading file {state.file_id}: {e}", exc_info=True)
-            ctx.write_event_to_stream(
-                Status(
-                    level="error",
-                    message=f"Error downloading file {state.file_id}: {e}",
-                )
-            )
-            raise e
+        # Compute file hash for deduplication
+        with open(file_path, "rb") as f:
+            file_hash = hashlib.sha256(f.read()).hexdigest()
+
+        async with ctx.store.edit_state() as state:
+            state.file_path = file_path
+            state.filename = filename
+            state.file_hash = file_hash
+
+        return FileDownloadedEvent()
 
     @step()
-    async def process_file(
+    async def classify_document(
         self,
         event: FileDownloadedEvent,
         ctx: Context[ExtractionState],
+        classifier: Annotated[LlamaClassify, Resource(get_llama_classify)],
+    ) -> ClassifiedEvent:
+        """Classify the document to determine which schema to use."""
+        state = await ctx.store.get_state()
+        if state.file_path is None:
+            raise ValueError("File path is not set")
+
+        logger.info(f"Classifying document {state.filename}")
+        ctx.write_event_to_stream(
+            Status(level="info", message=f"Identifying document type for {state.filename}")
+        )
+
+        results = await classifier.aclassify(
+            rules=CLASSIFICATION_RULES,
+            files=[state.file_path],
+        )
+
+        classification = results.items[0]
+        if classification.result is None:
+            raise ValueError(f"Classification failed for {state.filename}")
+
+        statement_type: StatementType = classification.result.type  # type: ignore[assignment]
+        confidence = classification.result.confidence or 0.0
+
+        logger.info(
+            f"Document classified as {statement_type} with confidence {confidence:.2f}"
+        )
+        ctx.write_event_to_stream(
+            Status(
+                level="info",
+                message=f"Identified as {statement_type.replace('_', ' ')} ({confidence:.0%} confidence)",
+            )
+        )
+
+        async with ctx.store.edit_state() as state:
+            state.statement_type = statement_type
+
+        return ClassifiedEvent(statement_type=statement_type, confidence=confidence)
+
+    @step()
+    async def extract_data(
+        self,
+        event: ClassifiedEvent,
+        ctx: Context[ExtractionState],
         extractor: Annotated[LlamaExtract, Resource(get_llama_extract)],
-    ) -> ExtractedEvent | ExtractedInvalidEvent:
-        """Runs the extraction against the file"""
+    ) -> ExtractedEvent:
+        """Extract data using the schema appropriate for the document type."""
         state = await ctx.store.get_state()
         if state.file_path is None or state.filename is None:
             raise ValueError("File path or filename is not set")
-        try:
-            # track the content of the file, so as to be able to de-duplicate
-            file_content = Path(state.file_path).read_bytes()
-            file_hash = hashlib.sha256(file_content).hexdigest()
-            source_text = SourceText(
-                file=state.file_path,
-                filename=state.filename,
+
+        schema_class = SCHEMA_MAP[event.statement_type]
+
+        logger.info(f"Extracting data using {schema_class.__name__}")
+        ctx.write_event_to_stream(
+            Status(level="info", message=f"Extracting data from {state.filename}")
+        )
+
+        source_text = SourceText(file=state.file_path, filename=state.filename)
+        result: ExtractRun = await extractor.aextract(
+            data_schema=schema_class,
+            files=source_text,
+            config=EXTRACT_CONFIG,
+        )
+
+        # Transform extracted data to unified presentation schema
+        extracted_data = schema_class.model_validate(result.data)
+        field_metadata = result.extraction_metadata.get("field_metadata", {})
+
+        presentation_data = self._build_presentation_data(
+            event.statement_type, extracted_data
+        )
+
+        data = ExtractedData.create(
+            data=presentation_data,
+            file_id=state.file_id,
+            file_name=state.filename,
+            file_hash=state.file_hash,
+            field_metadata=self._remap_field_metadata(
+                event.statement_type, field_metadata
+            ),
+        )
+
+        return ExtractedEvent(data=data)
+
+    def _remap_field_metadata(
+        self,
+        statement_type: StatementType,
+        field_metadata: dict,
+    ) -> dict:
+        """Remap field metadata paths to match the presentation schema structure."""
+        if not field_metadata:
+            return {}
+
+        prefix_map = {
+            "checking_statement": "checking",
+            "credit_card_statement": "credit_card",
+            "brokerage_statement": "brokerage",
+        }
+        prefix = prefix_map[statement_type]
+
+        remapped = {"statement_type": field_metadata.get("statement_type", {})}
+        for key, value in field_metadata.items():
+            remapped[f"{prefix}.{key}"] = value
+
+        return remapped
+
+    def _build_presentation_data(
+        self,
+        statement_type: StatementType,
+        extracted_data: CheckingStatementSchema
+        | CreditCardStatementSchema
+        | BrokerageStatementSchema,
+    ) -> FinancialStatementSchema:
+        """Build unified presentation schema from extracted data."""
+        if statement_type == "checking_statement":
+            return FinancialStatementSchema(
+                statement_type=statement_type,
+                checking=extracted_data,  # type: ignore[arg-type]
             )
-            logger.info(f"Extracting data from file {state.filename}")
-            ctx.write_event_to_stream(
-                Status(
-                    level="info", message=f"Extracting data from file {state.filename}"
-                )
+        elif statement_type == "credit_card_statement":
+            return FinancialStatementSchema(
+                statement_type=statement_type,
+                credit_card=extracted_data,  # type: ignore[arg-type]
             )
-            extracted_result: ExtractRun = await extractor.aextract(
-                data_schema=ExtractionSchema, files=source_text, config=EXTRACT_CONFIG
+        else:
+            return FinancialStatementSchema(
+                statement_type=statement_type,
+                brokerage=extracted_data,  # type: ignore[arg-type]
             )
-            try:
-                logger.info(f"Extracted data: {extracted_result}")
-                data = ExtractedData.from_extraction_result(
-                    result=extracted_result,
-                    schema=ExtractionSchema,
-                    # retain original file name and id, rather than using the extracted duplicate file
-                    file_name=state.filename,
-                    file_id=state.file_id,
-                    file_hash=file_hash,
-                )
-                return ExtractedEvent(data=data)
-            except InvalidExtractionData as e:
-                logger.error(f"Error validating extracted data: {e}", exc_info=True)
-                return ExtractedInvalidEvent(data=e.invalid_item)
-        except Exception as e:
-            logger.error(
-                f"Error extracting data from file {state.filename}: {e}",
-                exc_info=True,
-            )
-            ctx.write_event_to_stream(
-                Status(
-                    level="error",
-                    message=f"Error extracting data from file {state.filename}: {e}",
-                )
-            )
-            raise e
 
     @step()
-    async def record_extracted_data(
+    async def save_extracted_data(
         self,
-        event: ExtractedEvent | ExtractedInvalidEvent,
-        ctx: Context,
+        event: ExtractedEvent,
+        ctx: Context[ExtractionState],
         data_client: Annotated[AsyncAgentDataClient, Resource(get_data_client)],
     ) -> StopEvent:
-        """Records the extracted data to the agent data API"""
-        try:
-            logger.info(f"Recorded extracted data for file {event.data.file_name}")
-            ctx.write_event_to_stream(
-                Status(
-                    level="info",
-                    message=f"Recorded extracted data for file {event.data.file_name}",
-                )
+        """Save the extracted data to agent data storage."""
+        state = await ctx.store.get_state()
+
+        logger.info(f"Saving extracted data for {event.data.file_name}")
+        ctx.write_event_to_stream(
+            Status(level="info", message=f"Saving results for {event.data.file_name}")
+        )
+
+        # Remove previous data for the same file (deduplication)
+        if state.file_hash:
+            await data_client.delete(
+                filter={"file_hash": {"eq": state.file_hash}}
             )
-            # remove past data when reprocessing the same file
-            if event.data.file_hash:
-                await data_client.delete(
-                    filter={
-                        "file_hash": {
-                            "eq": event.data.file_hash,
-                        },
-                    },
-                )
-                logger.info(
-                    f"Removing past data for file {event.data.file_name} with hash {event.data.file_hash}"
-                )
-            # finally, save the new data
-            item_id = await data_client.create_item(event.data)
-            return StopEvent(
-                result=item_id.id,
-            )
-        except Exception as e:
-            logger.error(
-                f"Error recording extracted data for file {event.data.file_name}: {e}",
-                exc_info=True,
-            )
-            ctx.write_event_to_stream(
-                Status(
-                    level="error",
-                    message=f"Error recording extracted data for file {event.data.file_name}: {e}",
-                )
-            )
-            raise e
+
+        item = await data_client.create_item(event.data)
+
+        ctx.write_event_to_stream(
+            Status(level="info", message="Processing complete")
+        )
+
+        return StopEvent(result=item.id)
 
 
 workflow = ProcessFileWorkflow(timeout=None)
-
-if __name__ == "__main__":
-    from dotenv import load_dotenv
-
-    load_dotenv()
-    logging.basicConfig(level=logging.INFO)
-
-    async def main():
-        file = await get_llama_cloud_client().files.upload_file(
-            upload_file=Path("test.pdf").open("rb")
-        )
-        await workflow.run(start_event=FileEvent(file_id=file.id))
-
-    asyncio.run(main())
