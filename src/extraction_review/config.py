@@ -93,6 +93,9 @@ class CreditCardStatementSchema(BaseModel):
     card_holder_name: str | None = Field(
         default=None, description="Name of the card holder"
     )
+    card_holder_address: str | None = Field(
+        default=None, description="Mailing address of the card holder"
+    )
     issuer_name: str | None = Field(
         default=None, description="Credit card issuer/bank name"
     )
