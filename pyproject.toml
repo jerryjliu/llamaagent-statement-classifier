@@ -1,7 +1,7 @@
 [project]
 name = "extraction-review"
 version = "0.1.0"
-description = "Extracts data"
+description = "Classifies and extracts data from financial statements"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
