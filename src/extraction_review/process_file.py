@@ -26,7 +26,6 @@ from .clients import (
     get_llama_extract,
 )
 from .config import (
-    BROKERAGE_STATEMENT,
     CHECKING_STATEMENT,
     CLASSIFICATION_RULES,
     CREDIT_CARD_STATEMENT,
@@ -222,11 +221,6 @@ class ProcessFileWorkflow(Workflow):
             return FinancialStatementData.model_construct(
                 statement_type=statement_type,
                 credit_card_statement=raw_data,
-            )
-        elif statement_type == BROKERAGE_STATEMENT:
-            return FinancialStatementData.model_construct(
-                statement_type=statement_type,
-                brokerage_statement=raw_data,
             )
         raise ValueError(f"Unknown statement type: {statement_type}")
 

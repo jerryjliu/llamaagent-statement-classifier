@@ -17,9 +17,8 @@ EXTRACTED_DATA_COLLECTION: str = "financial-statements"
 # Document type identifiers
 CHECKING_STATEMENT = "checking_statement"
 CREDIT_CARD_STATEMENT = "credit_card_statement"
-BROKERAGE_STATEMENT = "brokerage_statement"
 
-StatementType = Literal["checking_statement", "credit_card_statement", "brokerage_statement"]
+StatementType = Literal["checking_statement", "credit_card_statement"]
 
 
 # Classification rules for document routing
@@ -39,14 +38,6 @@ CLASSIFICATION_RULES = [
             "statement closing date, payment due date, previous balance, new charges, "
             "payments received, minimum payment due, credit limit, and itemized transactions "
             "with merchant names and purchase amounts."
-        ),
-    ),
-    ClassifierRule(
-        type=BROKERAGE_STATEMENT,
-        description=(
-            "Investment brokerage account statements showing account value, cash balance, "
-            "portfolio holdings with stock symbols and share quantities, market values, "
-            "buy/sell transaction activity, dividends, and account fees. From investment firms."
         ),
     ),
 ]
@@ -101,43 +92,6 @@ class CreditCardStatementSchema(BaseModel):
     annual_fee: float | None = Field(default=None, description="Annual fee if applicable")
 
 
-class Holding(BaseModel):
-    """Investment holding record."""
-    symbol: str | None = Field(default=None, description="Stock/fund symbol or CUSIP")
-    name: str | None = Field(default=None, description="Security name")
-    quantity: float | None = Field(default=None, description="Number of shares/units")
-    price: float | None = Field(default=None, description="Price per share")
-    market_value: float | None = Field(default=None, description="Total market value")
-    cost_basis: float | None = Field(default=None, description="Cost basis if available")
-    gain_loss: float | None = Field(default=None, description="Unrealized gain/loss")
-
-
-class InvestmentTransaction(BaseModel):
-    """Investment transaction record."""
-    date: str | None = Field(default=None, description="Transaction date")
-    type: str | None = Field(default=None, description="Transaction type (buy, sell, dividend, etc.)")
-    symbol: str | None = Field(default=None, description="Security symbol")
-    quantity: float | None = Field(default=None, description="Number of shares")
-    price: float | None = Field(default=None, description="Price per share")
-    amount: float | None = Field(default=None, description="Total transaction amount")
-
-
-class BrokerageStatementSchema(BaseModel):
-    """Schema for brokerage account statements."""
-    firm_name: str | None = Field(default=None, description="Brokerage firm name")
-    account_number: str | None = Field(default=None, description="Account number")
-    account_type: str | None = Field(default=None, description="Account type (individual, IRA, etc.)")
-    statement_period_start: str | None = Field(default=None, description="Start date of statement period")
-    statement_period_end: str | None = Field(default=None, description="End date of statement period")
-    total_account_value: float | None = Field(default=None, description="Total account value")
-    cash_balance: float | None = Field(default=None, description="Cash/money market balance")
-    securities_value: float | None = Field(default=None, description="Total value of securities")
-    holdings: list[Holding] | None = Field(default=None, description="Portfolio holdings")
-    transactions: list[InvestmentTransaction] | None = Field(default=None, description="Transaction activity")
-    dividends_received: float | None = Field(default=None, description="Total dividends for period")
-    fees: list[Transaction] | None = Field(default=None, description="Account fees")
-
-
 # --- Unified Presentation Schema ---
 
 class FinancialStatementData(BaseModel):
@@ -157,17 +111,12 @@ class FinancialStatementData(BaseModel):
         default=None,
         description="Credit card statement data"
     )
-    brokerage_statement: BrokerageStatementSchema | None = Field(
-        default=None,
-        description="Brokerage account statement data"
-    )
 
 
 # Mapping from statement type to extraction schema
 EXTRACTION_SCHEMAS: dict[StatementType, type[BaseModel]] = {
     CHECKING_STATEMENT: CheckingStatementSchema,
     CREDIT_CARD_STATEMENT: CreditCardStatementSchema,
-    BROKERAGE_STATEMENT: BrokerageStatementSchema,
 }
 
 

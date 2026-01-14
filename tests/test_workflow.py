@@ -12,38 +12,38 @@ from extraction_review.process_file import workflow as process_file_workflow
 from workflows.events import StartEvent
 
 
-MOCK_BROKERAGE_DATA = {
-    "firm_name": "Test Brokerage Inc.",
-    "account_number": "****1234",
-    "account_type": "Individual",
+MOCK_CHECKING_DATA = {
+    "bank_name": "Test Bank",
+    "account_number": "****5678",
+    "routing_number": "123456789",
     "statement_period_start": "2024-01-01",
     "statement_period_end": "2024-01-31",
-    "total_account_value": 150000.00,
-    "cash_balance": 5000.00,
-    "securities_value": 145000.00,
-    "holdings": [
-        {
-            "symbol": "AAPL",
-            "name": "Apple Inc.",
-            "quantity": 100,
-            "price": 185.50,
-            "market_value": 18550.00,
-            "cost_basis": 15000.00,
-            "gain_loss": 3550.00,
-        }
-    ],
+    "opening_balance": 5000.00,
+    "closing_balance": 5250.00,
+    "total_deposits": 1500.00,
+    "total_withdrawals": 1250.00,
     "transactions": [
         {
             "date": "2024-01-15",
-            "type": "buy",
-            "symbol": "AAPL",
-            "quantity": 10,
-            "price": 182.00,
-            "amount": 1820.00,
+            "description": "Direct Deposit - Payroll",
+            "amount": 1500.00,
+            "category": "Income",
+        },
+        {
+            "date": "2024-01-20",
+            "description": "Electric Company",
+            "amount": -150.00,
+            "category": "Utilities",
+        },
+    ],
+    "fees": [
+        {
+            "date": "2024-01-31",
+            "description": "Monthly Service Fee",
+            "amount": -12.00,
+            "category": "Fee",
         }
     ],
-    "dividends_received": 125.50,
-    "fees": None,
 }
 
 
@@ -59,7 +59,7 @@ async def test_process_file_workflow(monkeypatch: pytest.MonkeyPatch) -> None:
         return
 
     # Stub extraction to return valid mock data
-    fake.extract.stub_run(matcher=None, data=MOCK_BROKERAGE_DATA)
+    fake.extract.stub_run(matcher=None, data=MOCK_CHECKING_DATA)
 
     file_id = fake.files.preload(path="tests/files/test.pdf")
     result = await process_file_workflow.run(start_event=FileEvent(file_id=file_id))
