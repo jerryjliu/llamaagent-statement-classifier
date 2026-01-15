@@ -1,0 +1,211 @@
+{
+  "process-file": {
+    "name": "ProcessFileWorkflow",
+    "nodes": [
+      {
+        "id": "classify_document",
+        "label": "classify_document",
+        "node_type": "step",
+        "description": "Classify the document as checking, credit card, or brokerage statement.",
+        "title": "Classify Document",
+        "classify_rules": [
+          {
+            "name": "checking_statement",
+            "description": "Bank checking or savings account statements that show account number, statement period dates, opening and closing balances, deposits, withdrawals, and transaction history. May include fees such as overdraft fees or monthly service charges."
+          },
+          {
+            "name": "credit_card_statement",
+            "description": "Credit card billing statements showing card number (usually last 4 digits), previous balance, payments, new charges, interest, fees, minimum payment due, payment due date, and itemized transaction list. Issued by credit card companies or banks."
+          },
+          {
+            "name": "brokerage_statement",
+            "description": "Investment or brokerage account statements showing securities holdings, stock/bond/fund positions with quantities and market values, account value, cash balance, dividends, buy/sell transactions, and fees. Issued by brokerage firms or investment companies."
+          }
+        ]
+      },
+      {
+        "id": "resource_549af1f5c372",
+        "label": "LlamaClassify",
+        "node_type": "resource",
+        "type_name": "LlamaClassify",
+        "getter_name": "get_llama_classify",
+        "source_file": "/home/user/workspace/src/extraction_review/clients.py",
+        "source_line": 40,
+        "description": "Document classifier for routing to appropriate extraction schema.",
+        "classify_config": {
+          "name": "Financial Statement Classification",
+          "description": "Classify financial statements into document types for routing to appropriate extraction schemas",
+          "classes": [
+            {
+              "name": "checking_statement",
+              "description": "Bank checking or savings account statements that show account number, statement period dates, opening and closing balances, deposits, withdrawals, and transaction history. May include fees such as overdraft fees or monthly service charges."
+            },
+            {
+              "name": "credit_card_statement",
+              "description": "Credit card billing statements showing card number (usually last 4 digits), previous balance, payments, new charges, interest, fees, minimum payment due, payment due date, and itemized transaction list. Issued by credit card companies or banks."
+            },
+            {
+              "name": "brokerage_statement",
+              "description": "Investment or brokerage account statements showing securities holdings, stock/bond/fund positions with quantities and market values, account value, cash balance, dividends, buy/sell transactions, and fees. Issued by brokerage firms or investment companies."
+            }
+          ]
+        }
+      },
+      {
+        "id": "download_file",
+        "label": "download_file",
+        "node_type": "step",
+        "description": "Retrieve the document from cloud storage for processing.",
+        "title": "Download File"
+      },
+      {
+        "id": "resource_72bc95b563d9",
+        "label": "AsyncLlamaCloud",
+        "node_type": "resource",
+        "type_name": "AsyncLlamaCloud",
+        "getter_name": "get_llama_cloud_client",
+        "source_file": "/home/user/workspace/src/extraction_review/clients.py",
+        "source_line": 58,
+        "description": "Cloud services connection for file storage and processing."
+      },
+      {
+        "id": "extract_data",
+        "label": "extract_data",
+        "node_type": "step",
+        "description": "Extract structured data using the schema for this document type.",
+        "title": "Extract Data",
+        "extraction_configs": [
+          {
+            "name": "Checking Statement Extraction",
+            "description": "Extract structured data from bank checking and savings account statements",
+            "json_schema": "{\"type\":\"object\",\"properties\":{\"bank_name\":{\"type\":\"string\",\"description\":\"Name of the bank\"},\"account_number\":{\"type\":\"string\",\"description\":\"Account number (may be partially masked)\"},\"account_holder_name\":{\"type\":\"string\",\"description\":\"Name of the account holder\"},\"statement_start_date\":{\"type\":\"string\",\"description\":\"Start date of the statement period\"},\"statement_end_date\":{\"type\":\"string\",\"description\":\"End date of the statement period\"},\"opening_balance\":{\"type\":\"number\",\"description\":\"Account balance at the start of the period\"},\"closing_balance\":{\"type\":\"number\",\"description\":\"Account balance at the end of the period\"},\"transactions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"date\":{\"type\":\"string\",\"description\":\"Transaction date\"},\"description\":{\"type\":\"string\",\"description\":\"Transaction description or memo\"},\"amount\":{\"type\":\"number\",\"description\":\"Transaction amount (negative for debits/charges)\"}},\"description\":\"A single financial transaction.\"},\"description\":\"List of transactions during the statement period\"},\"fees\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"description\":{\"type\":\"string\",\"description\":\"Fee description\"},\"amount\":{\"type\":\"number\",\"description\":\"Fee amount\"}},\"description\":\"A fee or charge on the account.\"},\"description\":\"List of fees charged during the statement period\"}},\"description\":\"Schema for checking/bank account statements.\"}"
+          },
+          {
+            "name": "Credit Card Statement Extraction",
+            "description": "Extract structured data from credit card billing statements",
+            "json_schema": "{\"type\":\"object\",\"properties\":{\"issuer_name\":{\"type\":\"string\",\"description\":\"Name of the credit card issuer\"},\"card_number\":{\"type\":\"string\",\"description\":\"Card number (typically last 4 digits)\"},\"account_holder_name\":{\"type\":\"string\",\"description\":\"Name of the cardholder\"},\"statement_start_date\":{\"type\":\"string\",\"description\":\"Start date of the billing cycle\"},\"statement_end_date\":{\"type\":\"string\",\"description\":\"End date of the billing cycle\"},\"payment_due_date\":{\"type\":\"string\",\"description\":\"Payment due date\"},\"previous_balance\":{\"type\":\"number\",\"description\":\"Previous statement balance\"},\"payments_credits\":{\"type\":\"number\",\"description\":\"Total payments and credits applied\"},\"purchases\":{\"type\":\"number\",\"description\":\"Total new purchases\"},\"fees_charged\":{\"type\":\"number\",\"description\":\"Total fees charged\"},\"interest_charged\":{\"type\":\"number\",\"description\":\"Total interest charged\"},\"new_balance\":{\"type\":\"number\",\"description\":\"New statement balance\"},\"minimum_payment_due\":{\"type\":\"number\",\"description\":\"Minimum payment amount due\"},\"transactions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"date\":{\"type\":\"string\",\"description\":\"Transaction date\"},\"description\":{\"type\":\"string\",\"description\":\"Transaction description or memo\"},\"amount\":{\"type\":\"number\",\"description\":\"Transaction amount (negative for debits/charges)\"}},\"description\":\"A single financial transaction.\"},\"description\":\"Itemized list of transactions\"}},\"description\":\"Schema for credit card statements.\"}"
+          },
+          {
+            "name": "Brokerage Statement Extraction",
+            "description": "Extract structured data from investment and brokerage account statements",
+            "json_schema": "{\"type\":\"object\",\"properties\":{\"firm_name\":{\"type\":\"string\",\"description\":\"Name of the brokerage firm\"},\"account_number\":{\"type\":\"string\",\"description\":\"Account number (may be partially masked)\"},\"account_holder_name\":{\"type\":\"string\",\"description\":\"Name of the account holder\"},\"statement_start_date\":{\"type\":\"string\",\"description\":\"Start date of the statement period\"},\"statement_end_date\":{\"type\":\"string\",\"description\":\"End date of the statement period\"},\"beginning_account_value\":{\"type\":\"number\",\"description\":\"Total account value at the start of the period\"},\"ending_account_value\":{\"type\":\"number\",\"description\":\"Total account value at the end of the period\"},\"cash_balance\":{\"type\":\"number\",\"description\":\"Cash/money market balance in the account\"},\"holdings\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"symbol\":{\"type\":\"string\",\"description\":\"Ticker symbol or CUSIP\"},\"description\":{\"type\":\"string\",\"description\":\"Security name or description\"},\"quantity\":{\"type\":\"number\",\"description\":\"Number of shares/units\"},\"price\":{\"type\":\"number\",\"description\":\"Price per share/unit\"},\"market_value\":{\"type\":\"number\",\"description\":\"Total market value of the position\"}},\"description\":\"A single investment holding/position.\"},\"description\":\"List of investment positions/holdings\"},\"transactions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"date\":{\"type\":\"string\",\"description\":\"Transaction date\"},\"description\":{\"type\":\"string\",\"description\":\"Transaction description or memo\"},\"amount\":{\"type\":\"number\",\"description\":\"Transaction amount (negative for debits/charges)\"}},\"description\":\"A single financial transaction.\"},\"description\":\"List of transactions during the statement period\"},\"fees\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"description\":{\"type\":\"string\",\"description\":\"Fee description\"},\"amount\":{\"type\":\"number\",\"description\":\"Fee amount\"}},\"description\":\"A fee or charge on the account.\"},\"description\":\"List of fees charged during the statement period\"}},\"description\":\"Schema for brokerage/investment account statements.\"}"
+          }
+        ]
+      },
+      {
+        "id": "resource_f413ac831417",
+        "label": "LlamaExtract",
+        "node_type": "resource",
+        "type_name": "LlamaExtract",
+        "getter_name": "get_llama_extract",
+        "source_file": "/home/user/workspace/src/extraction_review/clients.py",
+        "source_line": 35,
+        "description": "Document extractor for parsing and extracting structured fields.",
+        "extraction_configs": [
+          {
+            "name": "Checking Statement Extraction",
+            "description": "Extract structured data from bank checking and savings account statements",
+            "json_schema": "{\"type\":\"object\",\"properties\":{\"bank_name\":{\"type\":\"string\",\"description\":\"Name of the bank\"},\"account_number\":{\"type\":\"string\",\"description\":\"Account number (may be partially masked)\"},\"account_holder_name\":{\"type\":\"string\",\"description\":\"Name of the account holder\"},\"statement_start_date\":{\"type\":\"string\",\"description\":\"Start date of the statement period\"},\"statement_end_date\":{\"type\":\"string\",\"description\":\"End date of the statement period\"},\"opening_balance\":{\"type\":\"number\",\"description\":\"Account balance at the start of the period\"},\"closing_balance\":{\"type\":\"number\",\"description\":\"Account balance at the end of the period\"},\"transactions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"date\":{\"type\":\"string\",\"description\":\"Transaction date\"},\"description\":{\"type\":\"string\",\"description\":\"Transaction description or memo\"},\"amount\":{\"type\":\"number\",\"description\":\"Transaction amount (negative for debits/charges)\"}},\"description\":\"A single financial transaction.\"},\"description\":\"List of transactions during the statement period\"},\"fees\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"description\":{\"type\":\"string\",\"description\":\"Fee description\"},\"amount\":{\"type\":\"number\",\"description\":\"Fee amount\"}},\"description\":\"A fee or charge on the account.\"},\"description\":\"List of fees charged during the statement period\"}},\"description\":\"Schema for checking/bank account statements.\"}"
+          },
+          {
+            "name": "Credit Card Statement Extraction",
+            "description": "Extract structured data from credit card billing statements",
+            "json_schema": "{\"type\":\"object\",\"properties\":{\"issuer_name\":{\"type\":\"string\",\"description\":\"Name of the credit card issuer\"},\"card_number\":{\"type\":\"string\",\"description\":\"Card number (typically last 4 digits)\"},\"account_holder_name\":{\"type\":\"string\",\"description\":\"Name of the cardholder\"},\"statement_start_date\":{\"type\":\"string\",\"description\":\"Start date of the billing cycle\"},\"statement_end_date\":{\"type\":\"string\",\"description\":\"End date of the billing cycle\"},\"payment_due_date\":{\"type\":\"string\",\"description\":\"Payment due date\"},\"previous_balance\":{\"type\":\"number\",\"description\":\"Previous statement balance\"},\"payments_credits\":{\"type\":\"number\",\"description\":\"Total payments and credits applied\"},\"purchases\":{\"type\":\"number\",\"description\":\"Total new purchases\"},\"fees_charged\":{\"type\":\"number\",\"description\":\"Total fees charged\"},\"interest_charged\":{\"type\":\"number\",\"description\":\"Total interest charged\"},\"new_balance\":{\"type\":\"number\",\"description\":\"New statement balance\"},\"minimum_payment_due\":{\"type\":\"number\",\"description\":\"Minimum payment amount due\"},\"transactions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"date\":{\"type\":\"string\",\"description\":\"Transaction date\"},\"description\":{\"type\":\"string\",\"description\":\"Transaction description or memo\"},\"amount\":{\"type\":\"number\",\"description\":\"Transaction amount (negative for debits/charges)\"}},\"description\":\"A single financial transaction.\"},\"description\":\"Itemized list of transactions\"}},\"description\":\"Schema for credit card statements.\"}"
+          },
+          {
+            "name": "Brokerage Statement Extraction",
+            "description": "Extract structured data from investment and brokerage account statements",
+            "json_schema": "{\"type\":\"object\",\"properties\":{\"firm_name\":{\"type\":\"string\",\"description\":\"Name of the brokerage firm\"},\"account_number\":{\"type\":\"string\",\"description\":\"Account number (may be partially masked)\"},\"account_holder_name\":{\"type\":\"string\",\"description\":\"Name of the account holder\"},\"statement_start_date\":{\"type\":\"string\",\"description\":\"Start date of the statement period\"},\"statement_end_date\":{\"type\":\"string\",\"description\":\"End date of the statement period\"},\"beginning_account_value\":{\"type\":\"number\",\"description\":\"Total account value at the start of the period\"},\"ending_account_value\":{\"type\":\"number\",\"description\":\"Total account value at the end of the period\"},\"cash_balance\":{\"type\":\"number\",\"description\":\"Cash/money market balance in the account\"},\"holdings\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"symbol\":{\"type\":\"string\",\"description\":\"Ticker symbol or CUSIP\"},\"description\":{\"type\":\"string\",\"description\":\"Security name or description\"},\"quantity\":{\"type\":\"number\",\"description\":\"Number of shares/units\"},\"price\":{\"type\":\"number\",\"description\":\"Price per share/unit\"},\"market_value\":{\"type\":\"number\",\"description\":\"Total market value of the position\"}},\"description\":\"A single investment holding/position.\"},\"description\":\"List of investment positions/holdings\"},\"transactions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"date\":{\"type\":\"string\",\"description\":\"Transaction date\"},\"description\":{\"type\":\"string\",\"description\":\"Transaction description or memo\"},\"amount\":{\"type\":\"number\",\"description\":\"Transaction amount (negative for debits/charges)\"}},\"description\":\"A single financial transaction.\"},\"description\":\"List of transactions during the statement period\"},\"fees\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"description\":{\"type\":\"string\",\"description\":\"Fee description\"},\"amount\":{\"type\":\"number\",\"description\":\"Fee amount\"}},\"description\":\"A fee or charge on the account.\"},\"description\":\"List of fees charged during the statement period\"}},\"description\":\"Schema for brokerage/investment account statements.\"}"
+          }
+        ]
+      },
+      {
+        "id": "record_extracted_data",
+        "label": "record_extracted_data",
+        "node_type": "step",
+        "description": "Save extracted data for human review and correction.",
+        "title": "Record Extracted Data"
+      },
+      {
+        "id": "resource_f509e100e58e",
+        "label": "AsyncAgentDataClient",
+        "node_type": "resource",
+        "type_name": "AsyncAgentDataClient",
+        "getter_name": "get_data_client",
+        "source_file": "/home/user/workspace/src/extraction_review/clients.py",
+        "source_line": 48,
+        "description": "Storage for extracted data, enabling human review and corrections."
+      },
+      {
+        "id": "run_file",
+        "label": "run_file",
+        "node_type": "step",
+        "description": "Start processing the uploaded financial statement.",
+        "title": "Run File"
+      }
+    ],
+    "edges": [
+      {
+        "source": "classify_document",
+        "target": "extract_data",
+        "label": "ClassifiedEvent"
+      },
+      {
+        "source": "classify_document",
+        "target": "resource_549af1f5c372",
+        "label": "classifier"
+      },
+      {
+        "source": "download_file",
+        "target": "classify_document",
+        "label": "FileDownloadedEvent"
+      },
+      {
+        "source": "download_file",
+        "target": "resource_72bc95b563d9",
+        "label": "llama_cloud_client"
+      },
+      {
+        "source": "run_file",
+        "target": "download_file",
+        "label": "DownloadFileEvent"
+      },
+      {
+        "source": "record_extracted_data",
+        "target": "resource_f509e100e58e",
+        "label": "data_client"
+      },
+      {
+        "source": "extract_data",
+        "target": "record_extracted_data",
+        "label": "ExtractedEvent"
+      },
+      {
+        "source": "extract_data",
+        "target": "resource_f413ac831417",
+        "label": "extractor"
+      }
+    ],
+    "description": "Classify financial statements and extract structured data for review.",
+    "workflow_path": "/home/user/workspace/src/extraction_review/process_file.py",
+    "workflow_name": "Process-File",
+    "workflow_description": "Classify financial statements and extract structured data for review."
+  },
+  "metadata": {
+    "name": "MetadataWorkflow",
+    "nodes": [
+      {
+        "id": "get_metadata",
+        "label": "get_metadata",
+        "node_type": "step",
+        "description": "Return the data schema and storage settings for the review interface.",
+        "title": "Get Metadata"
+      }
+    ],
+    "edges": [],
+    "description": "Provide extraction schema and configuration to the workflow editor.",
+    "workflow_path": "/home/user/workspace/src/extraction_review/metadata_workflow.py",
+    "workflow_name": "Metadata",
+    "workflow_description": "Provide extraction schema and configuration to the workflow editor."
+  }
+}

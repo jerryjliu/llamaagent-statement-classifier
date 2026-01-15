@@ -4,6 +4,7 @@ import httpx
 
 from llama_cloud_services import LlamaExtract
 from llama_cloud_services.beta.agent_data import AsyncAgentDataClient, ExtractedData
+from llama_cloud_services.beta.classifier.client import LlamaClassify
 from llama_cloud.client import AsyncLlamaCloud
 from .testing_utils import FakeLlamaCloudServer
 import logging
@@ -34,6 +35,14 @@ else:
 def get_llama_extract() -> LlamaExtract:
     """Document extractor for parsing and extracting structured fields."""
     return LlamaExtract(api_key=api_key, base_url=base_url, project_id=project_id)
+
+
+def get_llama_classify() -> LlamaClassify:
+    """Document classifier for routing to appropriate extraction schema."""
+    return LlamaClassify(
+        client=get_llama_cloud_client(),
+        project_id=project_id,
+    )
 
 
 def get_data_client() -> AsyncAgentDataClient:

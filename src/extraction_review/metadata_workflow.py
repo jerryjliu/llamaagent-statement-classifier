@@ -3,7 +3,8 @@ import jsonref
 from workflows import Workflow, step
 from workflows.events import StartEvent, StopEvent
 
-from .config import EXTRACTED_DATA_COLLECTION, ExtractionSchema
+from .config import EXTRACTED_DATA_COLLECTION
+from .schemas import FinancialStatementData
 
 
 class MetadataResponse(StopEvent):
@@ -14,8 +15,7 @@ class MetadataResponse(StopEvent):
 
 
 async def get_extraction_schema_json() -> dict[str, Any]:
-    # If the extracted schema differs from the presentation schema, modify this to be the presentation schema
-    json_schema = ExtractionSchema.model_json_schema()
+    json_schema = FinancialStatementData.model_json_schema()
     json_schema = jsonref.replace_refs(json_schema, proxies=False)
     return json_schema
 
