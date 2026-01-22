@@ -1,0 +1,211 @@
+{
+  "process-file": {
+    "name": "ProcessFileWorkflow",
+    "nodes": [
+      {
+        "id": "classify_document",
+        "label": "classify_document",
+        "node_type": "step",
+        "description": "Identify the statement type: checking, credit card, or brokerage.",
+        "title": "Classify Document",
+        "classify_rules": [
+          {
+            "name": "checking",
+            "description": "Bank checking or savings account statements showing deposits, withdrawals, debits, credits, running balance, and typically include an opening and closing balance for the statement period."
+          },
+          {
+            "name": "credit_card",
+            "description": "Credit card statements showing charges, payments, credits, interest, minimum payment due, payment due date, and credit limit information."
+          },
+          {
+            "name": "brokerage",
+            "description": "Investment or brokerage account statements showing portfolio holdings, securities positions, market values, buy/sell transactions, dividends, and account performance."
+          }
+        ]
+      },
+      {
+        "id": "resource_549af1f5c372",
+        "label": "LlamaClassify",
+        "node_type": "resource",
+        "type_name": "LlamaClassify",
+        "getter_name": "get_llama_classify",
+        "source_file": "/home/user/workspace/src/extraction_review/clients.py",
+        "source_line": 28,
+        "description": "Document classifier for identifying statement types.",
+        "classify_config": {
+          "name": "Financial Statement Type Classification",
+          "description": "Classify financial statements into their type: checking accounts, credit cards, or brokerage investments.",
+          "classes": [
+            {
+              "name": "checking",
+              "description": "Bank checking or savings account statements showing deposits, withdrawals, debits, credits, running balance, and typically include an opening and closing balance for the statement period."
+            },
+            {
+              "name": "credit_card",
+              "description": "Credit card statements showing charges, payments, credits, interest, minimum payment due, payment due date, and credit limit information."
+            },
+            {
+              "name": "brokerage",
+              "description": "Investment or brokerage account statements showing portfolio holdings, securities positions, market values, buy/sell transactions, dividends, and account performance."
+            }
+          ]
+        }
+      },
+      {
+        "id": "download_file",
+        "label": "download_file",
+        "node_type": "step",
+        "description": "Retrieve the document from cloud storage.",
+        "title": "Download File"
+      },
+      {
+        "id": "resource_72bc95b563d9",
+        "label": "AsyncLlamaCloud",
+        "node_type": "resource",
+        "type_name": "AsyncLlamaCloud",
+        "getter_name": "get_llama_cloud_client",
+        "source_file": "/home/user/workspace/src/extraction_review/clients.py",
+        "source_line": 43,
+        "description": "Cloud services connection for file storage and processing."
+      },
+      {
+        "id": "extract_data",
+        "label": "extract_data",
+        "node_type": "step",
+        "description": "Extract structured fields using the appropriate schema.",
+        "title": "Extract Data",
+        "extraction_configs": [
+          {
+            "name": "Checking Account Statement Schema",
+            "description": "Schema for extracting structured data from checking and savings account statements",
+            "json_schema": "{\"type\": \"object\", \"properties\": {\"account_holder_name\": {\"type\": \"string\", \"description\": \"Name of the account holder\"}, \"account_number\": {\"type\": \"string\", \"description\": \"Bank account number (may be partially masked)\"}, \"bank_name\": {\"type\": \"string\", \"description\": \"Name of the bank or financial institution\"}, \"statement_period_start\": {\"type\": \"string\", \"description\": \"Start date of statement period\"}, \"statement_period_end\": {\"type\": \"string\", \"description\": \"End date of statement period\"}, \"opening_balance\": {\"type\": \"number\", \"description\": \"Account balance at start of period\"}, \"closing_balance\": {\"type\": \"number\", \"description\": \"Account balance at end of period\"}, \"total_deposits\": {\"type\": \"number\", \"description\": \"Sum of all deposits during period\"}, \"total_withdrawals\": {\"type\": \"number\", \"description\": \"Sum of all withdrawals during period\"}, \"transactions\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"date\": {\"type\": \"string\", \"description\": \"Transaction date\"}, \"description\": {\"type\": \"string\", \"description\": \"Transaction description\"}, \"amount\": {\"type\": \"number\", \"description\": \"Transaction amount (negative for debits)\"}, \"balance\": {\"type\": \"number\", \"description\": \"Running balance after transaction\"}}}, \"description\": \"List of transactions\"}, \"fees\": {\"type\": \"number\", \"description\": \"Total fees charged during period\"}, \"interest_earned\": {\"type\": \"number\", \"description\": \"Interest earned during period\"}}, \"required\": []}"
+          },
+          {
+            "name": "Credit Card Statement Schema",
+            "description": "Schema for extracting structured data from credit card statements",
+            "json_schema": "{\"type\": \"object\", \"properties\": {\"cardholder_name\": {\"type\": \"string\", \"description\": \"Name of the cardholder\"}, \"card_number\": {\"type\": \"string\", \"description\": \"Credit card number (usually masked)\"}, \"issuer_name\": {\"type\": \"string\", \"description\": \"Credit card issuer name\"}, \"statement_date\": {\"type\": \"string\", \"description\": \"Statement closing date\"}, \"payment_due_date\": {\"type\": \"string\", \"description\": \"Payment due date\"}, \"previous_balance\": {\"type\": \"number\", \"description\": \"Balance from previous statement\"}, \"payments_received\": {\"type\": \"number\", \"description\": \"Total payments received\"}, \"new_charges\": {\"type\": \"number\", \"description\": \"Total new charges\"}, \"credits\": {\"type\": \"number\", \"description\": \"Total credits or refunds\"}, \"interest_charged\": {\"type\": \"number\", \"description\": \"Interest charges\"}, \"fees_charged\": {\"type\": \"number\", \"description\": \"Total fees charged\"}, \"current_balance\": {\"type\": \"number\", \"description\": \"Current statement balance\"}, \"minimum_payment\": {\"type\": \"number\", \"description\": \"Minimum payment due\"}, \"credit_limit\": {\"type\": \"number\", \"description\": \"Credit limit on the account\"}, \"available_credit\": {\"type\": \"number\", \"description\": \"Available credit remaining\"}, \"transactions\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"date\": {\"type\": \"string\", \"description\": \"Transaction date\"}, \"merchant\": {\"type\": \"string\", \"description\": \"Merchant or payee name\"}, \"category\": {\"type\": \"string\", \"description\": \"Transaction category if available\"}, \"amount\": {\"type\": \"number\", \"description\": \"Transaction amount\"}}}, \"description\": \"Itemized transactions\"}}, \"required\": []}"
+          },
+          {
+            "name": "Brokerage Account Statement Schema",
+            "description": "Schema for extracting structured data from brokerage and investment account statements",
+            "json_schema": "{\"type\": \"object\", \"properties\": {\"account_holder_name\": {\"type\": \"string\", \"description\": \"Name of the account holder\"}, \"account_number\": {\"type\": \"string\", \"description\": \"Brokerage account number\"}, \"broker_name\": {\"type\": \"string\", \"description\": \"Name of the brokerage firm\"}, \"statement_period_start\": {\"type\": \"string\", \"description\": \"Start date of statement period\"}, \"statement_period_end\": {\"type\": \"string\", \"description\": \"End date of statement period\"}, \"total_account_value\": {\"type\": \"number\", \"description\": \"Total value of the account\"}, \"cash_balance\": {\"type\": \"number\", \"description\": \"Cash balance in the account\"}, \"securities_value\": {\"type\": \"number\", \"description\": \"Total value of securities\"}, \"holdings\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"symbol\": {\"type\": \"string\", \"description\": \"Ticker symbol\"}, \"security_name\": {\"type\": \"string\", \"description\": \"Full name of security\"}, \"quantity\": {\"type\": \"number\", \"description\": \"Number of shares or units held\"}, \"price\": {\"type\": \"number\", \"description\": \"Current price per share\"}, \"market_value\": {\"type\": \"number\", \"description\": \"Total market value of holding\"}, \"cost_basis\": {\"type\": \"number\", \"description\": \"Original cost basis\"}, \"gain_loss\": {\"type\": \"number\", \"description\": \"Unrealized gain or loss\"}}}, \"description\": \"List of security holdings\"}, \"transactions\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"date\": {\"type\": \"string\", \"description\": \"Transaction date\"}, \"type\": {\"type\": \"string\", \"description\": \"Transaction type (buy, sell, dividend, etc.)\"}, \"symbol\": {\"type\": \"string\", \"description\": \"Security ticker symbol\"}, \"description\": {\"type\": \"string\", \"description\": \"Transaction description\"}, \"quantity\": {\"type\": \"number\", \"description\": \"Number of shares\"}, \"price\": {\"type\": \"number\", \"description\": \"Price per share\"}, \"amount\": {\"type\": \"number\", \"description\": \"Total transaction amount\"}}}, \"description\": \"Transaction activity\"}, \"dividends_received\": {\"type\": \"number\", \"description\": \"Dividends received during period\"}, \"fees\": {\"type\": \"number\", \"description\": \"Fees charged during period\"}}, \"required\": []}"
+          }
+        ]
+      },
+      {
+        "id": "resource_f413ac831417",
+        "label": "LlamaExtract",
+        "node_type": "resource",
+        "type_name": "LlamaExtract",
+        "getter_name": "get_llama_extract",
+        "source_file": "/home/user/workspace/src/extraction_review/clients.py",
+        "source_line": 23,
+        "description": "Document extractor for parsing and extracting structured fields.",
+        "extraction_configs": [
+          {
+            "name": "Checking Account Statement Schema",
+            "description": "Schema for extracting structured data from checking and savings account statements",
+            "json_schema": "{\"type\": \"object\", \"properties\": {\"account_holder_name\": {\"type\": \"string\", \"description\": \"Name of the account holder\"}, \"account_number\": {\"type\": \"string\", \"description\": \"Bank account number (may be partially masked)\"}, \"bank_name\": {\"type\": \"string\", \"description\": \"Name of the bank or financial institution\"}, \"statement_period_start\": {\"type\": \"string\", \"description\": \"Start date of statement period\"}, \"statement_period_end\": {\"type\": \"string\", \"description\": \"End date of statement period\"}, \"opening_balance\": {\"type\": \"number\", \"description\": \"Account balance at start of period\"}, \"closing_balance\": {\"type\": \"number\", \"description\": \"Account balance at end of period\"}, \"total_deposits\": {\"type\": \"number\", \"description\": \"Sum of all deposits during period\"}, \"total_withdrawals\": {\"type\": \"number\", \"description\": \"Sum of all withdrawals during period\"}, \"transactions\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"date\": {\"type\": \"string\", \"description\": \"Transaction date\"}, \"description\": {\"type\": \"string\", \"description\": \"Transaction description\"}, \"amount\": {\"type\": \"number\", \"description\": \"Transaction amount (negative for debits)\"}, \"balance\": {\"type\": \"number\", \"description\": \"Running balance after transaction\"}}}, \"description\": \"List of transactions\"}, \"fees\": {\"type\": \"number\", \"description\": \"Total fees charged during period\"}, \"interest_earned\": {\"type\": \"number\", \"description\": \"Interest earned during period\"}}, \"required\": []}"
+          },
+          {
+            "name": "Credit Card Statement Schema",
+            "description": "Schema for extracting structured data from credit card statements",
+            "json_schema": "{\"type\": \"object\", \"properties\": {\"cardholder_name\": {\"type\": \"string\", \"description\": \"Name of the cardholder\"}, \"card_number\": {\"type\": \"string\", \"description\": \"Credit card number (usually masked)\"}, \"issuer_name\": {\"type\": \"string\", \"description\": \"Credit card issuer name\"}, \"statement_date\": {\"type\": \"string\", \"description\": \"Statement closing date\"}, \"payment_due_date\": {\"type\": \"string\", \"description\": \"Payment due date\"}, \"previous_balance\": {\"type\": \"number\", \"description\": \"Balance from previous statement\"}, \"payments_received\": {\"type\": \"number\", \"description\": \"Total payments received\"}, \"new_charges\": {\"type\": \"number\", \"description\": \"Total new charges\"}, \"credits\": {\"type\": \"number\", \"description\": \"Total credits or refunds\"}, \"interest_charged\": {\"type\": \"number\", \"description\": \"Interest charges\"}, \"fees_charged\": {\"type\": \"number\", \"description\": \"Total fees charged\"}, \"current_balance\": {\"type\": \"number\", \"description\": \"Current statement balance\"}, \"minimum_payment\": {\"type\": \"number\", \"description\": \"Minimum payment due\"}, \"credit_limit\": {\"type\": \"number\", \"description\": \"Credit limit on the account\"}, \"available_credit\": {\"type\": \"number\", \"description\": \"Available credit remaining\"}, \"transactions\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"date\": {\"type\": \"string\", \"description\": \"Transaction date\"}, \"merchant\": {\"type\": \"string\", \"description\": \"Merchant or payee name\"}, \"category\": {\"type\": \"string\", \"description\": \"Transaction category if available\"}, \"amount\": {\"type\": \"number\", \"description\": \"Transaction amount\"}}}, \"description\": \"Itemized transactions\"}}, \"required\": []}"
+          },
+          {
+            "name": "Brokerage Account Statement Schema",
+            "description": "Schema for extracting structured data from brokerage and investment account statements",
+            "json_schema": "{\"type\": \"object\", \"properties\": {\"account_holder_name\": {\"type\": \"string\", \"description\": \"Name of the account holder\"}, \"account_number\": {\"type\": \"string\", \"description\": \"Brokerage account number\"}, \"broker_name\": {\"type\": \"string\", \"description\": \"Name of the brokerage firm\"}, \"statement_period_start\": {\"type\": \"string\", \"description\": \"Start date of statement period\"}, \"statement_period_end\": {\"type\": \"string\", \"description\": \"End date of statement period\"}, \"total_account_value\": {\"type\": \"number\", \"description\": \"Total value of the account\"}, \"cash_balance\": {\"type\": \"number\", \"description\": \"Cash balance in the account\"}, \"securities_value\": {\"type\": \"number\", \"description\": \"Total value of securities\"}, \"holdings\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"symbol\": {\"type\": \"string\", \"description\": \"Ticker symbol\"}, \"security_name\": {\"type\": \"string\", \"description\": \"Full name of security\"}, \"quantity\": {\"type\": \"number\", \"description\": \"Number of shares or units held\"}, \"price\": {\"type\": \"number\", \"description\": \"Current price per share\"}, \"market_value\": {\"type\": \"number\", \"description\": \"Total market value of holding\"}, \"cost_basis\": {\"type\": \"number\", \"description\": \"Original cost basis\"}, \"gain_loss\": {\"type\": \"number\", \"description\": \"Unrealized gain or loss\"}}}, \"description\": \"List of security holdings\"}, \"transactions\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"date\": {\"type\": \"string\", \"description\": \"Transaction date\"}, \"type\": {\"type\": \"string\", \"description\": \"Transaction type (buy, sell, dividend, etc.)\"}, \"symbol\": {\"type\": \"string\", \"description\": \"Security ticker symbol\"}, \"description\": {\"type\": \"string\", \"description\": \"Transaction description\"}, \"quantity\": {\"type\": \"number\", \"description\": \"Number of shares\"}, \"price\": {\"type\": \"number\", \"description\": \"Price per share\"}, \"amount\": {\"type\": \"number\", \"description\": \"Total transaction amount\"}}}, \"description\": \"Transaction activity\"}, \"dividends_received\": {\"type\": \"number\", \"description\": \"Dividends received during period\"}, \"fees\": {\"type\": \"number\", \"description\": \"Fees charged during period\"}}, \"required\": []}"
+          }
+        ]
+      },
+      {
+        "id": "receive_file",
+        "label": "receive_file",
+        "node_type": "step",
+        "description": "Receive the uploaded financial statement.",
+        "title": "Receive File"
+      },
+      {
+        "id": "save_extracted_data",
+        "label": "save_extracted_data",
+        "node_type": "step",
+        "description": "Save extracted data for human review and correction.",
+        "title": "Save Extracted Data"
+      },
+      {
+        "id": "resource_f509e100e58e",
+        "label": "AsyncAgentDataClient",
+        "node_type": "resource",
+        "type_name": "AsyncAgentDataClient",
+        "getter_name": "get_data_client",
+        "source_file": "/home/user/workspace/src/extraction_review/clients.py",
+        "source_line": 33,
+        "description": "Storage for extracted financial statement data."
+      }
+    ],
+    "edges": [
+      {
+        "source": "download_file",
+        "target": "classify_document",
+        "label": "FileDownloadedEvent"
+      },
+      {
+        "source": "download_file",
+        "target": "resource_72bc95b563d9",
+        "label": "llama_cloud_client"
+      },
+      {
+        "source": "receive_file",
+        "target": "download_file",
+        "label": "DownloadFileEvent"
+      },
+      {
+        "source": "save_extracted_data",
+        "target": "resource_f509e100e58e",
+        "label": "data_client"
+      },
+      {
+        "source": "classify_document",
+        "target": "extract_data",
+        "label": "ClassifiedEvent"
+      },
+      {
+        "source": "classify_document",
+        "target": "resource_549af1f5c372",
+        "label": "classifier"
+      },
+      {
+        "source": "extract_data",
+        "target": "save_extracted_data",
+        "label": "ExtractedEvent"
+      },
+      {
+        "source": "extract_data",
+        "target": "resource_f413ac831417",
+        "label": "extractor"
+      }
+    ],
+    "description": "Classify financial statements and extract structured data for review.",
+    "workflow_path": "/home/user/workspace/src/extraction_review/process_file.py",
+    "workflow_name": "Process-File",
+    "workflow_description": "Classify financial statements and extract structured data for review."
+  },
+  "metadata": {
+    "name": "MetadataWorkflow",
+    "nodes": [
+      {
+        "id": "get_metadata",
+        "label": "get_metadata",
+        "node_type": "step",
+        "description": "Return the data schema and storage settings for the review interface.",
+        "title": "Get Metadata"
+      }
+    ],
+    "edges": [],
+    "description": "Provide extraction schema and configuration to the workflow editor.",
+    "workflow_path": "/home/user/workspace/src/extraction_review/metadata_workflow.py",
+    "workflow_name": "Metadata",
+    "workflow_description": "Provide extraction schema and configuration to the workflow editor."
+  }
+}
