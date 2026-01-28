@@ -3,9 +3,10 @@ from typing import Annotated, Any
 import jsonref
 from workflows import Workflow, step
 from workflows.events import StartEvent, StopEvent
-from workflows.resource import ResourceConfig
+from workflows.resource import Resource
 
 from .config import EXTRACTED_DATA_COLLECTION, JsonSchema
+from .process_file import get_union_presentation_schema
 
 
 class MetadataResponse(StopEvent):
@@ -22,18 +23,10 @@ class MetadataWorkflow(Workflow):
     async def get_metadata(
         self,
         _: StartEvent,
-        extraction_schema: Annotated[
-            JsonSchema,
-            ResourceConfig(
-                config_file="configs/config.json",
-                path_selector="extract.json_schema",
-                label="Extraction Schema",
-                description="JSON Schema defining the fields to extract from documents",
-            ),
-        ],
+        presentation_schema: Annotated[JsonSchema, Resource(get_union_presentation_schema)],
     ) -> MetadataResponse:
         """Return the data schema and storage settings for the review interface."""
-        schema_dict = extraction_schema.to_dict()
+        schema_dict = presentation_schema.to_dict()
         json_schema = jsonref.replace_refs(schema_dict, proxies=False)
         return MetadataResponse(
             json_schema=json_schema,
