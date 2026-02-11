@@ -1,5 +1,3 @@
-import asyncio
-import json
 import logging
 from typing import Annotated, Any, Literal
 
@@ -12,12 +10,16 @@ from workflows.events import Event, StartEvent, StopEvent
 from workflows.resource import Resource, ResourceConfig
 
 from .clients import agent_name, get_llama_cloud_client, project_id
-from .config import EXTRACTED_DATA_COLLECTION, ExtractConfig, get_extraction_schema
+from .config import EXTRACTED_DATA_COLLECTION, ExtractConfig, SplitConfig, get_extraction_schema
 
 logger = logging.getLogger(__name__)
 
+DISCRIMINATOR_FIELD = "statement_type"
+
 
 class FileEvent(StartEvent):
+    """Start processing a financial statement packet."""
+
     file_id: str
     file_hash: str | None = None
 
@@ -27,7 +29,15 @@ class Status(Event):
     message: str
 
 
-class ExtractJobStartedEvent(Event):
+class SplitJobStartedEvent(Event):
+    """Split job has been started."""
+
+    pass
+
+
+class SegmentsReadyEvent(Event):
+    """All segments have been identified and are ready for extraction."""
+
     pass
 
 
@@ -41,205 +51,268 @@ class ExtractedInvalidEvent(Event):
     data: ExtractedData[dict[str, Any]]
 
 
-class ExtractionState(BaseModel):
+class SegmentState(BaseModel):
+    """State for a single segment being processed."""
+
+    category: str
+    pages: list[int]
+
+
+class ProcessingState(BaseModel):
     file_id: str | None = None
     filename: str | None = None
     file_hash: str | None = None
-    extract_job_id: str | None = None
+    split_job_id: str | None = None
+    segments: list[SegmentState] = []
 
 
 class ProcessFileWorkflow(Workflow):
-    """Extract structured data from a document and save it for review."""
+    """Process financial statement packets by splitting, classifying, and extracting data."""
 
     @step()
-    async def start_extraction(
+    async def start_split(
         self,
         event: FileEvent,
-        ctx: Context[ExtractionState],
+        ctx: Context[ProcessingState],
         llama_cloud_client: Annotated[
             AsyncLlamaCloud, Resource(get_llama_cloud_client)
         ],
-        extract_config: Annotated[
-            ExtractConfig,
+        split_config: Annotated[
+            SplitConfig,
             ResourceConfig(
                 config_file="configs/config.json",
-                path_selector="extract",
-                label="Extraction Settings",
-                description="Configuration for document extraction quality and features",
+                path_selector="split",
+                label="Document Splitting",
+                description="Categories for splitting financial statement packets",
             ),
         ],
-    ) -> ExtractJobStartedEvent:
-        """Start extraction job for the document."""
+    ) -> SplitJobStartedEvent:
+        """Split the document packet into individual statements."""
         file_id = event.file_id
-        logger.info(f"Running file {file_id}")
+        logger.info(f"Processing file {file_id}")
 
         # Get file metadata
-        try:
-            files = await llama_cloud_client.files.query(
-                filter=Filter(file_ids=[file_id])
-            )
-            file_metadata = files.items[0]
-            filename = file_metadata.name
-        except Exception as e:
-            logger.error(f"Error fetching file metadata {file_id}: {e}", exc_info=True)
-            ctx.write_event_to_stream(
-                Status(
-                    level="error",
-                    message=f"Error fetching file metadata {file_id}: {e}",
-                )
-            )
-            raise e
+        files = await llama_cloud_client.files.query(
+            filter=Filter(file_ids=[file_id])
+        )
+        file_metadata = files.items[0]
+        filename = file_metadata.name
+        file_hash = event.file_hash or file_metadata.external_file_id
 
-        # Start extraction job
-        logger.info(f"Extracting data from file {filename}")
         ctx.write_event_to_stream(
-            Status(level="info", message=f"Extracting data from file {filename}")
+            Status(level="info", message=f"Splitting document packet: {filename}")
         )
 
-        extract_job = await llama_cloud_client.extraction.run(
-            config=extract_config.settings.model_dump(),
-            data_schema=extract_config.json_schema,
-            file_id=file_id,
+        # Build categories for split API
+        categories = [
+            {"name": cat.name, "description": cat.description}
+            for cat in split_config.categories
+        ]
+
+        # Start split job
+        split_job = await llama_cloud_client.beta.split.create(
+            categories=categories,
+            document_input={"type": "file_id", "value": file_id},
+            splitting_strategy=split_config.settings.splitting_strategy.model_dump(),
             project_id=project_id,
         )
 
-        # Use file_hash from the event (computed by UI from file content)
-        # or fall back to external_file_id from file metadata for deduplication
-        file_hash = event.file_hash or file_metadata.external_file_id
-
-        # Save state (mutation at end of step)
         async with ctx.store.edit_state() as state:
             state.file_id = file_id
             state.filename = filename
             state.file_hash = file_hash
-            state.extract_job_id = extract_job.id
+            state.split_job_id = split_job.id
 
-        return ExtractJobStartedEvent()
+        return SplitJobStartedEvent()
 
     @step()
-    async def complete_extraction(
+    async def process_split_results(
         self,
-        event: ExtractJobStartedEvent,
-        ctx: Context[ExtractionState],
+        event: SplitJobStartedEvent,
+        ctx: Context[ProcessingState],
         llama_cloud_client: Annotated[
             AsyncLlamaCloud, Resource(get_llama_cloud_client)
         ],
-        extract_config: Annotated[
-            ExtractConfig,
-            ResourceConfig(
-                config_file="configs/config.json",
-                path_selector="extract",
-                label="Extraction Settings",
-                description="Configuration for document extraction quality and features",
-            ),
-        ],
-    ) -> StopEvent:
-        """Wait for extraction to complete, validate results, and save for review."""
+    ) -> SegmentsReadyEvent:
+        """Wait for split to complete and prepare segments for extraction."""
         state = await ctx.store.get_state()
-        if state.extract_job_id is None:
-            raise ValueError("Job ID cannot be null when waiting for its completion")
 
-        # Wait for extraction job to complete
-        await llama_cloud_client.extraction.jobs.wait_for_completion(
-            state.extract_job_id
+        # Wait for split job
+        completed_job = await llama_cloud_client.beta.split.wait_for_completion(
+            state.split_job_id,
+            polling_interval=2.0,
         )
 
-        # Get extraction result
-        extracted_result = await llama_cloud_client.extraction.jobs.get_result(
-            state.extract_job_id
-        )
-        extract_run = await llama_cloud_client.extraction.runs.get(
-            run_id=extracted_result.run_id
-        )
+        if completed_job.result is None:
+            raise ValueError(f"Split job {state.split_job_id} failed")
 
-        # Validate and parse extraction result
-        extracted_event: ExtractedEvent | ExtractedInvalidEvent
-        try:
-            logger.info(
-                f"Extracted data: {json.dumps(extracted_result.model_dump(), indent=2)}"
-            )
-            # Create dynamic Pydantic model from JSON schema
-            schema_class = get_extraction_schema(extract_config.json_schema)
-            # Use from_extraction_result for proper metadata extraction
-            data = ExtractedData.from_extraction_result(
-                result=extract_run,
-                schema=schema_class,
-                file_name=state.filename,
-                file_id=state.file_id,
-                file_hash=state.file_hash,
-            )
-            extracted_event = ExtractedEvent(data=data)
-        except InvalidExtractionData as e:
-            logger.error(f"Error validating extracted data: {e}", exc_info=True)
-            extracted_event = ExtractedInvalidEvent(data=e.invalid_item)
-        except Exception as e:
-            logger.error(
-                f"Error extracting data from file {state.filename}: {e}",
-                exc_info=True,
-            )
-            ctx.write_event_to_stream(
-                Status(
-                    level="error",
-                    message=f"Error extracting data from file {state.filename}: {e}",
-                )
-            )
-            raise e
+        segments = completed_job.result.segments
+        logger.info(f"Split complete: found {len(segments)} segments")
 
-        # Stream the extracted event to client
-        ctx.write_event_to_stream(extracted_event)
-
-        # Save extracted data for review
-        extracted_data = extracted_event.data
-        data_dict = extracted_data.model_dump()
-        # Remove past data when reprocessing the same file
-        if extracted_data.file_hash is not None:
-            delete_result = await llama_cloud_client.beta.agent_data.delete_by_query(
-                deployment_name=agent_name or "_public",
-                collection=EXTRACTED_DATA_COLLECTION,
-                filter={
-                    "file_hash": {
-                        "eq": extracted_data.file_hash,
-                    },
-                },
-            )
-            if delete_result.deleted_count > 0:
-                logger.info(
-                    f"Removed {delete_result.deleted_count} existing record(s) "
-                    f"for file {extracted_data.file_name}"
-                )
-        # finally, save the new data
-        item = await llama_cloud_client.beta.agent_data.agent_data(
-            data=data_dict,
-            deployment_name=agent_name or "_public",
-            collection=EXTRACTED_DATA_COLLECTION,
-        )
-        logger.info(
-            f"Recorded extracted data for file {extracted_data.file_name or ''}"
-        )
         ctx.write_event_to_stream(
             Status(
                 level="info",
-                message=f"Recorded extracted data for file {extracted_data.file_name or ''}",
+                message=f"Found {len(segments)} document(s) in packet",
             )
         )
-        return StopEvent(result=item.id)
+
+        # Initialize segment states
+        segment_states = [
+            SegmentState(category=seg.category, pages=seg.pages)
+            for seg in segments
+        ]
+        async with ctx.store.edit_state() as s:
+            s.segments = segment_states
+
+        return SegmentsReadyEvent()
+
+    @step()
+    async def extract_all_segments(
+        self,
+        event: SegmentsReadyEvent,
+        ctx: Context[ProcessingState],
+        llama_cloud_client: Annotated[
+            AsyncLlamaCloud, Resource(get_llama_cloud_client)
+        ],
+        extract_checking: Annotated[
+            ExtractConfig,
+            ResourceConfig(
+                config_file="configs/config.json",
+                path_selector="extract-checking",
+                label="Checking Statement Schema",
+                description="Schema for extracting checking account statement data",
+            ),
+        ],
+        extract_credit_card: Annotated[
+            ExtractConfig,
+            ResourceConfig(
+                config_file="configs/config.json",
+                path_selector="extract-credit-card",
+                label="Credit Card Statement Schema",
+                description="Schema for extracting credit card statement data",
+            ),
+        ],
+        extract_brokerage: Annotated[
+            ExtractConfig,
+            ResourceConfig(
+                config_file="configs/config.json",
+                path_selector="extract-brokerage",
+                label="Brokerage Statement Schema",
+                description="Schema for extracting brokerage statement data",
+            ),
+        ],
+    ) -> StopEvent:
+        """Extract data from each segment and save results."""
+        state = await ctx.store.get_state()
+
+        extract_configs = {
+            "checking": extract_checking,
+            "credit_card": extract_credit_card,
+            "brokerage": extract_brokerage,
+        }
+
+        result_ids: list[str] = []
+
+        for segment_index, segment in enumerate(state.segments):
+            extract_config = extract_configs.get(segment.category)
+            if extract_config is None:
+                logger.warning(f"Unknown category: {segment.category}, skipping")
+                continue
+
+            # Convert pages to page_range string (1-indexed, same as split output)
+            page_range = ",".join(str(p) for p in segment.pages)
+
+            ctx.write_event_to_stream(
+                Status(
+                    level="info",
+                    message=f"Extracting {segment.category} statement (pages {page_range})",
+                )
+            )
+
+            # Start extraction job with page range
+            config_dict = extract_config.settings.model_dump()
+            config_dict["page_range"] = page_range
+
+            extract_job = await llama_cloud_client.extraction.run(
+                config=config_dict,
+                data_schema=extract_config.json_schema,
+                file_id=state.file_id,
+                project_id=project_id,
+            )
+
+            # Wait for extraction job
+            await llama_cloud_client.extraction.jobs.wait_for_completion(extract_job.id)
+
+            # Get extraction result
+            extracted_result = await llama_cloud_client.extraction.jobs.get_result(
+                extract_job.id
+            )
+            extract_run = await llama_cloud_client.extraction.runs.get(
+                run_id=extracted_result.run_id
+            )
+
+            # Create schema with discriminator
+            schema_class = get_extraction_schema(
+                extract_config.json_schema,
+                discriminator_field=DISCRIMINATOR_FIELD,
+                discriminator_value=segment.category,
+            )
+
+            # Validate and create ExtractedData
+            extracted_event: ExtractedEvent | ExtractedInvalidEvent
+            try:
+                segment_filename = f"{state.filename} (pages {page_range})"
+                segment_hash = f"{state.file_hash}_{segment_index}" if state.file_hash else None
+
+                data = ExtractedData.from_extraction_result(
+                    result=extract_run,
+                    schema=schema_class,
+                    file_name=segment_filename,
+                    file_id=state.file_id,
+                    file_hash=segment_hash,
+                )
+                extracted_event = ExtractedEvent(data=data)
+            except InvalidExtractionData as e:
+                logger.error(f"Error validating extracted data: {e}", exc_info=True)
+                extracted_event = ExtractedInvalidEvent(data=e.invalid_item)
+
+            # Stream the extracted event to client
+            ctx.write_event_to_stream(extracted_event)
+
+            # Save extracted data
+            extracted_data = extracted_event.data
+            data_dict = extracted_data.model_dump()
+
+            # Remove past data for this segment when reprocessing
+            segment_hash = f"{state.file_hash}_{segment_index}" if state.file_hash else None
+            if segment_hash is not None:
+                delete_result = await llama_cloud_client.beta.agent_data.delete_by_query(
+                    deployment_name=agent_name or "_public",
+                    collection=EXTRACTED_DATA_COLLECTION,
+                    filter={"file_hash": {"eq": segment_hash}},
+                )
+                if delete_result.deleted_count > 0:
+                    logger.info(
+                        f"Removed {delete_result.deleted_count} existing record(s) for segment"
+                    )
+
+            # Save the new data
+            item = await llama_cloud_client.beta.agent_data.agent_data(
+                data=data_dict,
+                deployment_name=agent_name or "_public",
+                collection=EXTRACTED_DATA_COLLECTION,
+            )
+            result_ids.append(item.id)
+
+            logger.info(f"Recorded extracted data for {segment.category} statement")
+            ctx.write_event_to_stream(
+                Status(
+                    level="info",
+                    message=f"Extracted {segment.category} statement successfully",
+                )
+            )
+
+        return StopEvent(result=result_ids)
 
 
 workflow = ProcessFileWorkflow(timeout=None)
-
-if __name__ == "__main__":
-    from pathlib import Path
-
-    from dotenv import load_dotenv
-
-    load_dotenv()
-    logging.basicConfig(level=logging.INFO)
-
-    async def main():
-        file = await get_llama_cloud_client().files.create(
-            file=Path("test.pdf").open("rb"),
-            purpose="extract",
-        )
-        await workflow.run(start_event=FileEvent(file_id=file.id))
-
-    asyncio.run(main())
