@@ -1,23 +1,358 @@
 {
-  "extract": {
+  "extract-checking": {
     "json_schema": {
       "type": "object",
       "properties": {
-        "document_type": {
-          "type": "string",
-          "description": "An overarching category for the type of document (e.g. invoice, purchase order, etc.)"
+        "bank_name": {
+          "type": ["string", "null"],
+          "description": "Name of the financial institution"
         },
-        "summary": {
-          "type": "string",
-          "description": "A 2-3 sentence summary describing the content of the document"
+        "account_number": {
+          "type": ["string", "null"],
+          "description": "Account number (may be partially masked)"
         },
-        "key_points": {
+        "account_holder_name": {
+          "type": ["string", "null"],
+          "description": "Name of the account holder"
+        },
+        "statement_period_start": {
+          "type": ["string", "null"],
+          "description": "Start date of the statement period (YYYY-MM-DD)"
+        },
+        "statement_period_end": {
+          "type": ["string", "null"],
+          "description": "End date of the statement period (YYYY-MM-DD)"
+        },
+        "opening_balance": {
+          "type": ["number", "null"],
+          "description": "Account balance at the start of the statement period"
+        },
+        "closing_balance": {
+          "type": ["number", "null"],
+          "description": "Account balance at the end of the statement period"
+        },
+        "total_deposits": {
+          "type": ["number", "null"],
+          "description": "Sum of all deposits during the period"
+        },
+        "total_withdrawals": {
+          "type": ["number", "null"],
+          "description": "Sum of all withdrawals during the period"
+        },
+        "transactions": {
           "type": "array",
-          "items": { "type": "string" },
-          "description": "A list of key points or insights from the document"
+          "items": {
+            "type": "object",
+            "properties": {
+              "date": {
+                "type": ["string", "null"],
+                "description": "Transaction date (YYYY-MM-DD)"
+              },
+              "description": {
+                "type": ["string", "null"],
+                "description": "Transaction description or merchant name"
+              },
+              "amount": {
+                "type": ["number", "null"],
+                "description": "Transaction amount (positive for deposits, negative for withdrawals)"
+              },
+              "balance": {
+                "type": ["number", "null"],
+                "description": "Running balance after this transaction"
+              }
+            },
+            "required": ["date", "description", "amount", "balance"]
+          },
+          "description": "List of all transactions in the statement"
+        },
+        "fees": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": ["string", "null"],
+                "description": "Fee description"
+              },
+              "amount": {
+                "type": ["number", "null"],
+                "description": "Fee amount"
+              }
+            },
+            "required": ["description", "amount"]
+          },
+          "description": "List of fees charged during the period"
         }
       },
-      "required": ["document_type", "summary", "key_points"]
+      "required": ["bank_name", "account_number", "account_holder_name", "statement_period_start", "statement_period_end", "opening_balance", "closing_balance", "total_deposits", "total_withdrawals", "transactions", "fees"]
+    },
+    "settings": {
+      "extraction_mode": "PREMIUM",
+      "system_prompt": null,
+      "citation_bbox": true,
+      "use_reasoning": false,
+      "cite_sources": true,
+      "confidence_scores": true
+    }
+  },
+  "extract-credit-card": {
+    "json_schema": {
+      "type": "object",
+      "properties": {
+        "issuer_name": {
+          "type": ["string", "null"],
+          "description": "Credit card issuer or bank name"
+        },
+        "card_number": {
+          "type": ["string", "null"],
+          "description": "Card number (usually last 4 digits visible)"
+        },
+        "account_holder_name": {
+          "type": ["string", "null"],
+          "description": "Name of the cardholder"
+        },
+        "statement_period_start": {
+          "type": ["string", "null"],
+          "description": "Start date of the billing cycle (YYYY-MM-DD)"
+        },
+        "statement_period_end": {
+          "type": ["string", "null"],
+          "description": "End date of the billing cycle (YYYY-MM-DD)"
+        },
+        "previous_balance": {
+          "type": ["number", "null"],
+          "description": "Balance carried over from previous statement"
+        },
+        "payments_received": {
+          "type": ["number", "null"],
+          "description": "Total payments received during the billing cycle"
+        },
+        "new_charges": {
+          "type": ["number", "null"],
+          "description": "Total new purchases and charges"
+        },
+        "credits": {
+          "type": ["number", "null"],
+          "description": "Total credits or refunds"
+        },
+        "interest_charged": {
+          "type": ["number", "null"],
+          "description": "Interest charges for the period"
+        },
+        "fees_charged": {
+          "type": ["number", "null"],
+          "description": "Total fees charged"
+        },
+        "new_balance": {
+          "type": ["number", "null"],
+          "description": "Total amount owed at statement close"
+        },
+        "minimum_payment": {
+          "type": ["number", "null"],
+          "description": "Minimum payment required"
+        },
+        "payment_due_date": {
+          "type": ["string", "null"],
+          "description": "Date by which payment is due (YYYY-MM-DD)"
+        },
+        "credit_limit": {
+          "type": ["number", "null"],
+          "description": "Total credit limit on the account"
+        },
+        "available_credit": {
+          "type": ["number", "null"],
+          "description": "Remaining available credit"
+        },
+        "transactions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "date": {
+                "type": ["string", "null"],
+                "description": "Transaction date (YYYY-MM-DD)"
+              },
+              "post_date": {
+                "type": ["string", "null"],
+                "description": "Date transaction posted (YYYY-MM-DD)"
+              },
+              "description": {
+                "type": ["string", "null"],
+                "description": "Merchant name or transaction description"
+              },
+              "category": {
+                "type": ["string", "null"],
+                "description": "Transaction category if available"
+              },
+              "amount": {
+                "type": ["number", "null"],
+                "description": "Transaction amount"
+              }
+            },
+            "required": ["date", "post_date", "description", "category", "amount"]
+          },
+          "description": "Itemized list of all transactions"
+        }
+      },
+      "required": ["issuer_name", "card_number", "account_holder_name", "statement_period_start", "statement_period_end", "previous_balance", "payments_received", "new_charges", "credits", "interest_charged", "fees_charged", "new_balance", "minimum_payment", "payment_due_date", "credit_limit", "available_credit", "transactions"]
+    },
+    "settings": {
+      "extraction_mode": "PREMIUM",
+      "system_prompt": null,
+      "citation_bbox": true,
+      "use_reasoning": false,
+      "cite_sources": true,
+      "confidence_scores": true
+    }
+  },
+  "extract-brokerage": {
+    "json_schema": {
+      "type": "object",
+      "properties": {
+        "brokerage_name": {
+          "type": ["string", "null"],
+          "description": "Name of the brokerage firm"
+        },
+        "account_number": {
+          "type": ["string", "null"],
+          "description": "Brokerage account number"
+        },
+        "account_holder_name": {
+          "type": ["string", "null"],
+          "description": "Name of the account holder"
+        },
+        "account_type": {
+          "type": ["string", "null"],
+          "description": "Type of account (e.g., Individual, IRA, 401k, Joint)"
+        },
+        "statement_period_start": {
+          "type": ["string", "null"],
+          "description": "Start date of the statement period (YYYY-MM-DD)"
+        },
+        "statement_period_end": {
+          "type": ["string", "null"],
+          "description": "End date of the statement period (YYYY-MM-DD)"
+        },
+        "total_account_value": {
+          "type": ["number", "null"],
+          "description": "Total value of all holdings and cash"
+        },
+        "cash_balance": {
+          "type": ["number", "null"],
+          "description": "Cash and money market balance"
+        },
+        "securities_value": {
+          "type": ["number", "null"],
+          "description": "Total value of securities holdings"
+        },
+        "period_gain_loss": {
+          "type": ["number", "null"],
+          "description": "Net gain or loss for the statement period"
+        },
+        "holdings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": ["string", "null"],
+                "description": "Ticker symbol or CUSIP"
+              },
+              "description": {
+                "type": ["string", "null"],
+                "description": "Security name or description"
+              },
+              "quantity": {
+                "type": ["number", "null"],
+                "description": "Number of shares or units held"
+              },
+              "price": {
+                "type": ["number", "null"],
+                "description": "Price per share at statement date"
+              },
+              "market_value": {
+                "type": ["number", "null"],
+                "description": "Total market value of the position"
+              },
+              "cost_basis": {
+                "type": ["number", "null"],
+                "description": "Original cost basis of the position"
+              },
+              "unrealized_gain_loss": {
+                "type": ["number", "null"],
+                "description": "Unrealized gain or loss on the position"
+              }
+            },
+            "required": ["symbol", "description", "quantity", "price", "market_value", "cost_basis", "unrealized_gain_loss"]
+          },
+          "description": "List of all securities held"
+        },
+        "transactions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "date": {
+                "type": ["string", "null"],
+                "description": "Transaction date (YYYY-MM-DD)"
+              },
+              "type": {
+                "type": ["string", "null"],
+                "description": "Transaction type (Buy, Sell, Dividend, Transfer, etc.)"
+              },
+              "symbol": {
+                "type": ["string", "null"],
+                "description": "Ticker symbol if applicable"
+              },
+              "description": {
+                "type": ["string", "null"],
+                "description": "Transaction description"
+              },
+              "quantity": {
+                "type": ["number", "null"],
+                "description": "Number of shares if applicable"
+              },
+              "price": {
+                "type": ["number", "null"],
+                "description": "Price per share if applicable"
+              },
+              "amount": {
+                "type": ["number", "null"],
+                "description": "Total transaction amount"
+              }
+            },
+            "required": ["date", "type", "symbol", "description", "quantity", "price", "amount"]
+          },
+          "description": "List of all account activity"
+        },
+        "fees": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": ["string", "null"],
+                "description": "Fee description"
+              },
+              "amount": {
+                "type": ["number", "null"],
+                "description": "Fee amount"
+              }
+            },
+            "required": ["description", "amount"]
+          },
+          "description": "List of fees and commissions charged"
+        },
+        "dividends_received": {
+          "type": ["number", "null"],
+          "description": "Total dividends received during the period"
+        },
+        "interest_received": {
+          "type": ["number", "null"],
+          "description": "Total interest received during the period"
+        }
+      },
+      "required": ["brokerage_name", "account_number", "account_holder_name", "account_type", "statement_period_start", "statement_period_end", "total_account_value", "cash_balance", "securities_value", "period_gain_loss", "holdings", "transactions", "fees", "dividends_received", "interest_received"]
     },
     "settings": {
       "extraction_mode": "PREMIUM",
@@ -29,12 +364,34 @@
     }
   },
   "split": {
-    "categories": [],
-    "settings": {}
+    "categories": [
+      {
+        "name": "checking",
+        "description": "Bank checking or savings account statement showing deposits, withdrawals, and running balances"
+      },
+      {
+        "name": "credit-card",
+        "description": "Credit card billing statement with charges, payments, interest, and minimum payment due"
+      },
+      {
+        "name": "brokerage",
+        "description": "Investment or brokerage account statement showing securities holdings, trades, and account value"
+      }
+    ],
+    "settings": {
+      "splitting_strategy": {
+        "allow_uncategorized": false
+      }
+    }
   },
   "classify": {
     "rules": [],
-    "settings": {}
+    "settings": {
+      "mode": "FAST",
+      "parsing_config": {
+        "lang": "en"
+      }
+    }
   },
   "parse": {
     "settings": {
